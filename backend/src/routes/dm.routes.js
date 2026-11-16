@@ -6,10 +6,16 @@ const requireTermsAccepted = require("../middleware/require-terms");
 const validate = require("../middleware/validate");
 const { reportRateLimiter, userDataRateLimiter, dmUserSearchRateLimiter } = require("../middleware/rate-limit");
 const { logAdminAction } = require("../lib/audit-log");
-const { sanitizeMediaUrl, sanitizeUserMediaFields, sanitizeImageUrlField } = require("../lib/sanitize-media-url");
+const {
+  sanitizeMediaUrl,
+  sanitizeUserMediaFields,
+  sanitizeImageUrlField,
+  assertTrustedUploadImageUrl,
+} = require("../lib/sanitize-media-url");
 const { getConnectedUserIdsGlobal } = require("../sockets/chat.socket");
 const { textContainsBlockedLanguage, BLOCKED_MESSAGE } = require("../lib/blocked-content");
 const { areUsersBlocked } = require("../lib/social-guard");
+const { assertCanSendMessage } = require("../lib/account-abuse-guard");
 
 const router = express.Router();
 router.use(auth);
@@ -274,10 +280,32 @@ router.post(
   async (req, res) => {
   const conversationId = req.params.conversationId;
   const content = req.body.content;
-  const imageUrl = req.body.image_url || null;
+  let imageUrl = req.body.image_url || null;
+  if (imageUrl) {
+    const trusted = assertTrustedUploadImageUrl(imageUrl);
+    if (!trusted) {
+      return res.status(400).json({ error: "invalid_image_url" });
+    }
+    imageUrl = trusted;
+  }
   const replyToRaw = req.body.reply_to_message_id;
   if (!content && !imageUrl) {
     return res.status(400).json({ error: "conversationId and content or image required" });
+  }
+  const safety = assertCanSendMessage({
+    userId: req.user.id,
+    serverId: null,
+    channelId: `dm:${conversationId}`,
+    hasMedia: Boolean(imageUrl),
+  });
+  if (!safety.ok) {
+    return res.status(429).json({
+      error: safety.error,
+      reason: safety.reason,
+      until: safety.until,
+      message:
+        "Envío pausado temporalmente por seguridad de la cuenta. Si no fuiste tú, cierra sesiones y cambia la contraseña.",
+    });
   }
   const allowed = await isConversationParticipant(conversationId, req.user.id);
   if (!allowed) {

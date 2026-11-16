@@ -6,6 +6,7 @@ const auth = require("../middleware/auth");
 const requireTermsAccepted = require("../middleware/require-terms");
 const validate = require("../middleware/validate");
 const { uploadRateLimiter } = require("../middleware/rate-limit");
+const { requireAccountSafeForUpload } = require("../lib/account-abuse-guard");
 const { canSendToChannel, canManageChannels } = require("../lib/membership");
 const FileType = require("file-type");
 const { saveFile } = require("../services/storage");
@@ -72,7 +73,7 @@ async function validateImageFile(file) {
   return null;
 }
 
-router.post("/channel/:channelId", auth, uploadRateLimiter, validate({ params: channelIdParamSchema }), upload.single("file"), async (req, res) => {
+router.post("/channel/:channelId", auth, uploadRateLimiter, requireAccountSafeForUpload, validate({ params: channelIdParamSchema }), upload.single("file"), async (req, res) => {
   try {
     const channelId = req.params.channelId;
     if (!(await canSendToChannel(req.user.id, channelId))) {
@@ -95,6 +96,7 @@ router.post(
   auth,
   requireTermsAccepted,
   uploadRateLimiter,
+  requireAccountSafeForUpload,
   validate({ params: conversationIdParamSchema }),
   upload.single("file"),
   async (req, res) => {

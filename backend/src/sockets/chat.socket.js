@@ -23,12 +23,17 @@ const {
 } = require("../lib/custom-server-command");
 const { resolveSchedulerStreamerSlug } = require("../lib/scheduler-resolve");
 const { appEvents } = require("../lib/app-events");
-const { sanitizeMediaUrl, sanitizeImageUrlField } = require("../lib/sanitize-media-url");
+const {
+  sanitizeMediaUrl,
+  sanitizeImageUrlField,
+  assertTrustedUploadImageUrl,
+} = require("../lib/sanitize-media-url");
 const { getJwtSecret } = require("../lib/jwt-secret");
 const { textContainsBlockedLanguage } = require("../lib/blocked-content");
 const { notifyChannelMentions } = require("../lib/mentions");
 const { areUsersBlocked } = require("../lib/social-guard");
 const { recordDmMessage } = require("../lib/runtime-metrics");
+const { assertCanSendMessage } = require("../lib/account-abuse-guard");
 const logger = require("../lib/logger");
 const {
   setAutoActivity,
@@ -447,7 +452,15 @@ function initSocket(io) {
       }
       const channelId = parseInt(payload?.channel_id, 10);
       const content = typeof payload?.content === "string" ? payload.content : "";
-      const imageUrl = payload?.image_url || null;
+      let imageUrl = payload?.image_url || null;
+      if (imageUrl) {
+        const trusted = assertTrustedUploadImageUrl(imageUrl);
+        if (!trusted) {
+          if (typeof ack === "function") ack({ error: "invalid_image_url" });
+          return;
+        }
+        imageUrl = trusted;
+      }
       const schCmd = !imageUrl && content.trim() ? parseSchedulerChatCommand(content.trim()) : null;
 
       if (schCmd) {
@@ -485,6 +498,22 @@ function initSocket(io) {
       }
 
       const serverId = await getChannelServerId(channelId);
+      const safety = assertCanSendMessage({
+        userId: socket.userId,
+        serverId,
+        channelId,
+        hasMedia: Boolean(imageUrl),
+      });
+      if (!safety.ok) {
+        if (typeof ack === "function") {
+          ack({
+            error: safety.error,
+            reason: safety.reason,
+            until: safety.until,
+          });
+        }
+        return;
+      }
       try {
         if (schCmd) {
           const result = await pool.query(
@@ -1211,9 +1240,33 @@ function initSocket(io) {
       }
       const conversationId = parseInt(payload?.conversation_id, 10);
       const content = String(payload?.content || "").trim();
-      const imageUrl = payload?.image_url ? String(payload.image_url).trim() : null;
+      let imageUrl = payload?.image_url ? String(payload.image_url).trim() : null;
+      if (imageUrl) {
+        const trusted = assertTrustedUploadImageUrl(imageUrl);
+        if (!trusted) {
+          if (typeof ack === "function") ack({ error: "invalid_image_url" });
+          return;
+        }
+        imageUrl = trusted;
+      }
       if (Number.isNaN(conversationId) || (!content && !imageUrl)) {
         if (typeof ack === "function") ack({ error: "invalid" });
+        return;
+      }
+      const dmSafety = assertCanSendMessage({
+        userId: socket.userId,
+        serverId: null,
+        channelId: `dm:${conversationId}`,
+        hasMedia: Boolean(imageUrl),
+      });
+      if (!dmSafety.ok) {
+        if (typeof ack === "function") {
+          ack({
+            error: dmSafety.error,
+            reason: dmSafety.reason,
+            until: dmSafety.until,
+          });
+        }
         return;
       }
       const conv = await pool.query(

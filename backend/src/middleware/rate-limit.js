@@ -26,9 +26,14 @@ const globalIpRateLimiter = rateLimit({
 
 const uploadRateLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: Number(process.env.UPLOAD_RATE_LIMIT_MAX || 20),
+  max: Number(process.env.UPLOAD_RATE_LIMIT_MAX || 8),
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req) => {
+    const uid = req.user?.id;
+    if (uid != null) return `upload:user:${uid}`;
+    return `upload:ip:${req.ip || "unknown"}`;
+  },
   message: {
     error: "Too many upload requests. Try again later.",
   },
