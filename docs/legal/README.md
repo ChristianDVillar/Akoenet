@@ -1,6 +1,10 @@
 # Documentación legal (AkoeNet)
 
-Índice de los textos legales del proyecto. Los Markdown viven en **`docs/legal/`** y el **cliente web** los muestra en rutas públicas (`/legal/...`).
+> **HISTORICAL** · no sincronizar cuerpos desde aquí  
+> Legal **ACTIVE** del producto → `D:\akoenet-client\docs\legal\`  
+> Corporate base → `dakinis-systems/docs/legal/*-base` · audit L5 (sync cuerpos = LATER)
+
+Índice de textos en este monorepo legacy. El cliente vigente muestra legal desde **akoenet-client**.
 
 ## Archivos
 
